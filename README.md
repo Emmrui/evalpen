@@ -148,6 +148,8 @@ Not found in the sources (possible hallucinations):
 
 Set `EVALPEN_JUDGE` to skip `--judge` every time. Replies are cached in `~/.cache/evalpen`, so re-running the same check costs nothing (`--no-cache` or `EVALPEN_NO_CACHE=1` to disable).
 
+**Temperature.** EvalPen sends no temperature to Anthropic or OpenAI: recent Claude models (Opus 4.7 and later, Sonnet 5 and later) answer HTTP 400 when a request sets it, and many OpenAI reasoning models only accept the default. Local Ollama models get 0, which makes them steadier. Set `EVALPEN_TEMPERATURE` to a number to force one, or to `default` to send none. Without a fixed temperature a judge can vary between runs: `evalpen consistency` measures how much.
+
 ### Calibrate your judge
 
 Give it a JSONL file where each line has a human label and your LLM judge's label:
@@ -196,7 +198,7 @@ Inputs drift and models get upgraded. Label a fresh batch of recent cases, then:
 uvx evalpen recheck new_labels.jsonl --judge-file judge.json
 ```
 
-It exits with code 1 when kappa is below 0.6, when the whole 95% interval of the new kappa is below the saved one (a real drop, not a noisy small batch), or when the API now reports a different model version than when the judge was saved. `judge.json` records the exact model version, the temperature (always 0) and the EvalPen version. The cache is off for a recheck, so cases graded before are sent to the model again instead of returning the old reply and the old version.
+It exits with code 1 when kappa is below 0.6, when the whole 95% interval of the new kappa is below the saved one (a real drop, not a noisy small batch), or when the API now reports a different model version than when the judge was saved. `judge.json` records the exact model version, the temperature (none by default, see below) and the EvalPen version. The cache is off for a recheck, so cases graded before are sent to the model again instead of returning the old reply and the old version.
 
 ### In your agent (MCP)
 
@@ -240,6 +242,7 @@ docker run -p 8000:8000 \
 | `EVALPEN_ALLOWED_HOSTS` | Comma-separated hostnames to accept (DNS-rebinding protection). |
 | `EVALPEN_JUDGE` | Default judge model. |
 | `EVALPEN_LOCK_JUDGE=1` | Callers cannot pick another judge: every evaluation goes through the approved model. |
+| `EVALPEN_TEMPERATURE` | Temperature to send (a number), or `default` to send none. Unset: none for Anthropic and OpenAI, 0 for Ollama. |
 | `EVALPEN_CACHE_DIR` | Reply cache location (`/data/cache` in the image; mount a volume to keep it). |
 
 Without Docker: `evalpen mcp --http --host 0.0.0.0 --port 8000` with the same variables.

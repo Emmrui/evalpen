@@ -14,7 +14,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from evalpen._version import __version__
-from evalpen.llm import LLM, TEMPERATURE, LLMError, extract_json, get_llm
+from evalpen.llm import LLM, LLMError, extract_json, get_llm
 
 INVALID = "<invalid>"  # the judge replied with something that is not an allowed label
 MAX_FIELD_CHARS = 6000
@@ -97,7 +97,8 @@ class Judge:
             "evalpen_judge": 1,
             "model": self.llm.name,
             "model_version": getattr(self.llm, "resolved_model", None),
-            "temperature": TEMPERATURE,
+            # None = no temperature sent: the provider's default (recent Claude models allow nothing else)
+            "temperature": getattr(self.llm, "temperature", None),
             "evalpen_version": __version__,
             "labels": self.labels,
             "rubric": self.rubric,

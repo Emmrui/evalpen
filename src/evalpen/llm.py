@@ -25,7 +25,12 @@ from pathlib import Path
 from typing import Any, Protocol
 
 DEFAULT_MAX_TOKENS = 4096
-TEMPERATURE = 0  # every call, judge and optimizer alike: runs stay comparable
+# Sampling temperature. Recent Claude models (Opus 4.7 and later, Sonnet 5 and later)
+# answer HTTP 400 when a request sets temperature at all, and many OpenAI reasoning
+# models reject anything but the default. So EvalPen sends no temperature by default
+# and lets the provider decide. Ollama's local models accept it, and 0 makes them
+# steadier, so they get 0. EVALPEN_TEMPERATURE overrides both ("default" = don't send).
+OLLAMA_TEMPERATURE = 0.0
 RETRY_STATUSES = {429, 500, 502, 503, 529}
 
 
@@ -51,6 +56,7 @@ class HTTPLLM:
     timeout: float = 120.0
     retries: int = 2
     use_cache: bool = True
+    temperature: float | None = None  # None: not sent, the provider's default applies
     # The exact model version the API reported (an alias like "...-latest" resolves
     # to a dated snapshot). Saved with calibrated judges so a silent upgrade shows.
     resolved_model: str | None = field(default=None, init=False, compare=False)
@@ -83,9 +89,10 @@ class HTTPLLM:
             body: dict[str, Any] = {
                 "model": self.model,
                 "max_tokens": self.max_tokens,
-                "temperature": TEMPERATURE,
                 "messages": [{"role": "user", "content": prompt}],
             }
+            if self.temperature is not None:
+                body["temperature"] = self.temperature
             if system:
                 body["system"] = system
             data = self._post(url, headers, body)
@@ -98,7 +105,9 @@ class HTTPLLM:
         headers = {"Authorization": f"Bearer {self.api_key}"} if self.api_key else {}
         messages = [{"role": "system", "content": system}] if system else []
         messages.append({"role": "user", "content": prompt})
-        body = {"model": self.model, "messages": messages, "temperature": TEMPERATURE}
+        body = {"model": self.model, "messages": messages}
+        if self.temperature is not None:
+            body["temperature"] = self.temperature
         data = self._post(url, headers, body)
         self._note_model(data)
         try:
@@ -124,7 +133,11 @@ class HTTPLLM:
                 if err.code in RETRY_STATUSES and attempt < self.retries:
                     time.sleep(2 ** (attempt + 1))
                     continue
-                raise LLMError(f"{self.name} returned HTTP {err.code}: {detail}") from err
+                hint = ""
+                if err.code == 400 and "temperature" in body and "temperature" in detail.lower():
+                    hint = (" (this model rejects the temperature setting: unset EVALPEN_TEMPERATURE "
+                            "or set it to 'default')")
+                raise LLMError(f"{self.name} returned HTTP {err.code}: {detail}{hint}") from err
             except urllib.error.URLError as err:
                 if attempt < self.retries:
                     time.sleep(2 ** (attempt + 1))
@@ -165,7 +178,24 @@ def get_llm(spec: str | None = None, use_cache: bool | None = None) -> HTTPLLM:
     else:
         raise LLMError(f"unknown provider {provider!r}: use anthropic, openai or ollama")
 
-    return HTTPLLM(provider, model, key, base.rstrip("/"), use_cache=use_cache)
+    return HTTPLLM(provider, model, key, base.rstrip("/"), use_cache=use_cache,
+                   temperature=temperature_for(provider))
+
+
+def temperature_for(provider: str) -> float | None:
+    """The temperature to send for a provider: EVALPEN_TEMPERATURE if set, else the default.
+
+    None means "send nothing". Recent Claude models refuse the parameter outright.
+    """
+    raw = os.environ.get("EVALPEN_TEMPERATURE", "").strip().lower()
+    if raw in ("default", "none", "off"):
+        return None
+    if raw:
+        try:
+            return float(raw)
+        except ValueError as err:
+            raise LLMError(f"EVALPEN_TEMPERATURE must be a number or 'default', got {raw!r}") from err
+    return OLLAMA_TEMPERATURE if provider == "ollama" else None
 
 
 def extract_json(text: str) -> Any:

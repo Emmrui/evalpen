@@ -302,7 +302,7 @@ def test_judge_file_records_version_and_temperature(tmp_path):
     Judge("r", ["pass", "fail"], ListJudge({}, version="m-2026")).save(path)
     data = json.loads(path.read_text())
     assert data["model_version"] == "m-2026"
-    assert data["temperature"] == 0
+    assert data["temperature"] is None  # nothing sent: the provider's default
     assert data["evalpen_version"] == __version__
 
 
