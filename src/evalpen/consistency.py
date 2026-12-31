@@ -6,8 +6,9 @@ judge-vs-human kappa is measuring that noise, and a rubric rewrite can end up
 fitting it.
 
 The disk cache is turned off for these runs: a cached judge returns the same
-reply every time and would always look perfectly consistent. Temperature is 0,
-but most APIs are still not fully deterministic, which is what this measures.
+reply every time and would always look perfectly consistent. Recent Claude models
+accept no temperature setting, and even at temperature 0 most APIs are not fully
+deterministic: that run-to-run variation is what this measures.
 
 Cost: runs x items calls to the judge model.
 """
